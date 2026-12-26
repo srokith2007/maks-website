@@ -2,7 +2,7 @@ export const site = {
   name: 'MAKS Educational Academy',
   tagline: 'Quality education from Nursery to Grade 12, with experienced tutors and individual attention.',
   address: 'No. 28/11, Jagannatha Nagar 1st Main Rd, Near Panchali Amman Temple, Jagannatha Nagar, Arumbakkam, Chennai, Tamil Nadu 600106',
-  mapUrl: 'https://maps.app.goo.gl/LPH8DszPZm1onkz69',
+  mapUrl: 'https://www.google.com/maps/search/?api=1&query=13.073559%2C80.208403',
   phone: '+91 9840899958',
   whatsapp: '919840899958',
   email: 'jagadeesh682@gmail.com',

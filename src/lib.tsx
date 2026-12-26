@@ -19,7 +19,7 @@ remember();
 export const models = () => (generateClient() as any).models;
 export const mediaUrl = (path: string) => `${outputs?.custom?.mediaUrl}/${path}`;
 
-export function useList(model: 'MediaGallery' | 'Achievements') {
+export function useList(model: 'MediaGallery' | 'Achievements' | 'Courses' | 'WebsiteContent' | 'AdmissionEnquiries') {
   const [items, setItems] = useState<any[]>([]);
   const [status, setStatus] = useState('Loading…');
   const load = useCallback(async () => {
