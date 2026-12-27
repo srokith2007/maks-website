@@ -1,5 +1,5 @@
-import {about, faculty, testimonials} from './config/siteConfig';
-import {useList, Media, mediaUrl} from './lib';
+import {faculty, testimonials} from './config/siteConfig';
+import {useList, Media, mediaUrl, useWebsiteContent} from './lib';
 const H = ({children}: {children: string}) => <h2 className="mb-6 mt-14 text-3xl font-bold tracking-tight text-navy">{children}</h2>;
 
 export const Testimonials = () => testimonials.length === 0 ? null : <>
@@ -19,9 +19,10 @@ export const Results = () => <><H>Results and achievements</H><Toppers/><Testimo
 
 export function About() {
   const {items, status} = useList('MediaGallery');
+  const {about: publicAbout} = useWebsiteContent();
   return <>
-    <H>About us</H>{about.history && <p>{about.history}</p>}
-    <p><b>Mission:</b> {about.mission}</p><p><b>Vision:</b> {about.vision}</p>
+    <H>About us</H>{publicAbout.history && <p>{publicAbout.history}</p>}
+    <p><b>Mission:</b> {publicAbout.mission}</p><p><b>Vision:</b> {publicAbout.vision}</p>
     <H>Faculty</H>{faculty.length === 0 && <p>Teacher profiles are coming soon.</p>}
     <div className="grid gap-4 sm:grid-cols-3">{faculty.map(f => <article key={f.name} className="card"><img loading="lazy" src={f.photo} alt={f.name} className="rounded-xl"/><h3 className="font-bold">{f.name}</h3><p>{f.qualifications}. {f.experience}. {f.subjects}</p></article>)}</div>
     <H>Classroom gallery</H>{status && <p>{status}</p>}

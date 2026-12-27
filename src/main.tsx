@@ -3,9 +3,9 @@ import {createRoot} from 'react-dom/client';
 import {BrowserRouter, Routes, Route, NavLink, Link, useLocation, useSearchParams} from 'react-router-dom';
 import {Lock, MessageCircle, Instagram, Linkedin, Facebook, Play} from 'lucide-react';
 import {site, courses, popular, wa} from './config/siteConfig';
-import {Reveal, Media, useList, models} from './lib';
 import {About, Results, Toppers, Testimonials} from './pages';
 import './index.css';
+import {ready, remember, models, mutations, useList, Media, mediaUrl, Reveal, useWebsiteContent} from './lib';
 const Owner = lazy(() => import('./Owner'));
 
 const ext = {target: '_blank', rel: 'noopener noreferrer'};
@@ -87,6 +87,7 @@ function Contact() {
   const [err, setErr] = useState('');
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
+  const {site: publicSite} = useWebsiteContent();
 
   const wanted = useSearchParams()[0].get('course');
   const {items} = useList('Courses');
@@ -95,72 +96,75 @@ function Contact() {
     ? items
     : courses;
 
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
 
-    if (busy) return;
+async function submit(e: FormEvent<HTMLFormElement>) {
+  e.preventDefault();
 
-    const f = new FormData(e.currentTarget);
+  if (busy) return;
 
-    const get = (k: string, max: number) =>
-      String(f.get(k) ?? '')
-        .replace(/<[^>]*>|[<>]/g, '')
-        .trim()
-        .slice(0, max);
+  const f = new FormData(e.currentTarget);
 
-    const name = get('name', 60);
-    const phone = get('phone', 10);
-    const course = get('course', 60);
-    const studentClass = get('studentClass', 20);
-    const board = get('board', 40);
-    const msg = get('msg', 500);
+  const get = (k: string, max: number) =>
+    String(f.get(k) ?? '')
+      .replace(/<[^>]*>|[<>]/g, '')
+      .trim()
+      .slice(0, max);
 
-    if (name.length < 2) {
-      setErr('Enter the student’s name.');
-      return;
-    }
+  const name = get('name', 60);
+  const phone = get('phone', 10);
+  const course = get('course', 60);
+  const studentClass = get('studentClass', 20);
+  const board = get('board', 40);
+  const msg = get('msg', 500);
 
-    if (!studentClass) {
-      setErr('Please select the student’s grade.');
-      return;
-    }
+  if (name.length < 2) {
+    setErr('Enter the student’s name.');
+    return;
+  }
 
-    if (!board) {
-      setErr('Please select the student’s school board.');
-      return;
-    }
+  if (!studentClass) {
+    setErr('Please select the student’s grade.');
+    return;
+  }
 
-    if (!/^[6-9]\d{9}$/.test(phone)) {
-      setErr('Enter a 10-digit Indian mobile number.');
-      return;
-    }
+  if (!board) {
+    setErr('Please select the student’s school board.');
+    return;
+  }
 
-    setErr('');
-    setBusy(true);
+  if (!/^[6-9]\d{9}$/.test(phone)) {
+    setErr('Enter a 10-digit Indian mobile number.');
+    return;
+  }
 
-    // Open a tab during the user interaction to avoid popup blocking.
-    const whatsappWindow = window.open('', '_blank');
+  setErr('');
+  setBusy(true);
 
-    try {
-      const result = await models().AdmissionEnquiries.create(
-        {
-          studentName: name,
-          parentPhone: phone,
-          studentClass,
-          board,
-          course: course || undefined,
-          message: msg || undefined
-        },
-        {
-          authMode: 'identityPool'
-        }
-      );
+  const whatsappWindow = window.open('', '_blank');
 
-      if (result.errors?.length || !result.data) {
-        throw new Error('Could not save your enquiry. Please try again.');
+  try {
+    const result = await mutations().submitAdmission(
+      {
+        studentName: name,
+        parentPhone: phone,
+        studentClass,
+        board,
+        course: course || undefined,
+        message: msg || undefined
+      },
+      {
+        authMode: 'identityPool'
       }
+    );
 
-      const url = wa(`Admission enquiry
+    if (result.errors?.length || !result.data?.success) {
+      throw new Error(
+        result.errors?.[0]?.message ||
+        'Could not save your enquiry. Please try again.'
+      );
+    }
+
+    const url = wa(`Admission enquiry
 Student: ${name}
 Parent phone: ${phone}
 Grade: ${studentClass}
@@ -168,25 +172,26 @@ School Board: ${board}
 Course: ${course}
 ${msg}`);
 
-      setLink(url);
+    setLink(url);
 
-      if (whatsappWindow) {
-        whatsappWindow.location.href = url;
-      }
-    } catch (error) {
-      if (whatsappWindow && !whatsappWindow.closed) {
-        whatsappWindow.close();
-      }
-
-      setErr(
-        error instanceof Error
-          ? error.message
-          : 'Could not submit your enquiry. Please try again.'
-      );
-    } finally {
-      setBusy(false);
+    if (whatsappWindow) {
+      whatsappWindow.location.href = url;
     }
+  } catch (error) {
+    if (whatsappWindow && !whatsappWindow.closed) {
+      whatsappWindow.close();
+    }
+
+    setErr(
+      error instanceof Error
+        ? error.message
+        : 'Could not submit your enquiry. Please try again.'
+    );
+  } finally {
+    setBusy(false);
   }
+}
+
 
   return <>
     <H>Contact and admission</H>
@@ -314,15 +319,15 @@ ${msg}`);
       )}
 
       <div className="space-y-4">
-        <p>{site.address}</p>
+        <p>{publicSite.address}</p>
 
-        <a className="btn" href={site.mapUrl} {...ext}>
+        <a className="btn" href={publicSite.mapUrl} {...ext}>
           Get Directions
         </a>
 
         <table className="w-full text-left">
           <tbody>
-            {site.hours.map(([d, h]) => (
+            {publicSite.hours.map(([d, h]: [string, string]) => (
               <tr key={d}>
                 <th className="py-1 font-medium">{d}</th>
                 <td>{h}</td>
@@ -331,14 +336,18 @@ ${msg}`);
           </tbody>
         </table>
 
-        <iframe
-          title="Map to Maks Educational Academy"
-          className="h-64 w-full rounded-2xl"
-          src="https://www.google.com/maps/embed?pb=!1m14!1m8!1m3!1d971.6014243513729!2d80.20830007013555!3d13.073455144409738!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3a5266a222b2a519%3A0x54b3b4e0fcce5596!5e0!3m2!1sen!2sus!4v1798275263317!5m2!1sen!2sus"
-          loading="lazy"
-          allowFullScreen
-          referrerPolicy="strict-origin-when-cross-origin"
-        />
+
+
+<iframe
+  title="Maks Educational Academy on Google Maps"
+  className="h-64 w-full rounded-2xl"
+  src="https://maps.google.com/maps?q=Maks%20Educational%20Academy%2C%20Arumbakkam%2C%20Chennai%2C%20Tamil%20Nadu&z=17&output=embed"
+  loading="lazy"
+  allowFullScreen
+  referrerPolicy="strict-origin-when-cross-origin"
+/>
+
+
       </div>
     </div>
   </>;
@@ -354,12 +363,13 @@ function TourVideo() {
 function Hero() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  const {site: publicSite} = useWebsiteContent();
   return <header className="relative overflow-hidden text-white">
     <div aria-hidden className="kenburns absolute inset-0"/>
     <div aria-hidden className="absolute inset-0 bg-[#182857]/70"/>
     <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-5 py-16 md:grid-cols-[1.3fr_1fr] md:py-24">
       <div className="rise">
-        <h1 className="text-4xl font-extrabold leading-tight tracking-tight md:text-6xl">{site.name}</h1>
+        <h1 className="text-4xl font-extrabold leading-tight tracking-tight md:text-6xl">{publicSite.name}</h1>
         <p className="my-6 text-xl font-semibold text-slate-200">Strong basics. Confident children.</p>
         <div className="flex flex-wrap items-center gap-3">
           <a className="rounded-xl bg-white px-6 py-3 font-semibold text-navy transition hover:bg-slate-100" href={wa('I would like to book a free demo class.')} {...ext}>Book a Free Demo</a>
@@ -384,6 +394,7 @@ function Hero() {
 
 const Home = () => {
   const {items} = useList('Courses');
+  const {site: publicSite, about: publicAbout} = useWebsiteContent();
 
   const courseList = items.length
     ? items
@@ -392,34 +403,13 @@ const Home = () => {
   return <>
     <section className="grid gap-6 md:grid-cols-[1fr_2fr]">
       <h2 className="text-3xl font-bold tracking-tight text-navy">
-        About Maks Educational Academy
+        About {publicSite.name}
       </h2>
 
       <div className="max-w-prose space-y-4 text-lg leading-relaxed text-slate-700">
-        <p>
-          Maks Educational Academy, located on 1st Main Road,
-          Jagannatha Nagar, Arumbakkam, has over 21 years of
-          experience in providing quality education. We offer
-          coaching for Tamil Nadu State Board and CBSE students
-          from Grades 1 to 12, along with nursery and pre-school
-          education, ICSE exam training, Spoken English and
-          Spoken Hindi classes.
-        </p>
-
-        <p>
-          Our experienced tutors focus on building strong
-          concepts through regular tests, small batches and
-          individual attention. We also provide higher secondary
-          subject coaching in Commerce, Accountancy, Mathematics,
-          Physics, Chemistry and Biology, subject to availability.
-        </p>
-
-        <p>
-          We believe parents play an important role in a child's
-          education. Monthly parent meetings, marks sharing and
-          SMS alerts help families stay informed about student
-          progress.
-        </p>
+        {publicAbout.history && <p>{publicAbout.history}</p>}
+        {publicAbout.mission && <p><b>Mission:</b> {publicAbout.mission}</p>}
+        {publicAbout.vision && <p><b>Vision:</b> {publicAbout.vision}</p>}
 
         <Quiet to="/about">Meet our faculty</Quiet>
       </div>
@@ -464,13 +454,14 @@ const Home = () => {
 
 
 function Footer() {
+  const {site: publicSite} = useWebsiteContent();
   const icons: Record<string, typeof Instagram> = {Instagram, LinkedIn: Linkedin, Facebook};
   return <footer className="bg-navy px-5 py-12 pb-24 text-slate-200 md:pb-12"><div className="mx-auto grid max-w-6xl gap-10 md:grid-cols-3">
-    <div><Logo/><h2 className="mt-3 font-bold text-white">{site.name}</h2><p className="my-2 text-sm">{site.tagline}</p>
+    <div><Logo/><h2 className="mt-3 font-bold text-white">{publicSite.name}</h2><p className="my-2 text-sm">{publicSite.tagline}</p>
       <div className="flex gap-4"><a aria-label="WhatsApp" href={wa('Hello')} {...ext}><MessageCircle/></a>
-        {Object.entries(site.social).map(([n,u]) => { const I = icons[n]; return u ? <a key={n} aria-label={n} href={u} {...ext}><I/></a> : <span key={n} title={`${n}: coming soon`} aria-label={`${n}: coming soon`} className="opacity-50"><I/></span>; })}</div></div>
-    <div><h2 className="mb-3 font-bold text-white">Visit Us</h2><p><a className="hover:underline" href={site.mapUrl} {...ext}>{site.address}</a></p><p className="mt-3"><a href={`tel:+${site.whatsapp}`}>{site.phone}</a><br/><a href={`mailto:${site.email}`}>{site.email}</a></p></div>
-    <div><h2 className="mb-3 font-bold text-white">Opening Hours</h2>{site.hours.map(([d,h]) => <p key={d}>{d}: {h}</p>)}</div>
+        {Object.entries(publicSite.social).map(([n,u]) => { const I = icons[n]; return u ? <a key={n} aria-label={n} href={u as string} {...ext}><I/></a> : <span key={n} title={`${n}: coming soon`} aria-label={`${n}: coming soon`} className="opacity-50"><I/></span>; })}</div></div>
+    <div><h2 className="mb-3 font-bold text-white">Visit Us</h2><p><a className="hover:underline" href={publicSite.mapUrl} {...ext}>{publicSite.address}</a></p><p className="mt-3"><a href={`tel:+${publicSite.whatsapp}`}>{publicSite.phone}</a><br/><a href={`mailto:${publicSite.email}`}>{publicSite.email}</a></p></div>
+    <div><h2 className="mb-3 font-bold text-white">Opening Hours</h2>{publicSite.hours.map(([d,h]: [string, string]) => <p key={d}>{d}: {h}</p>)}</div>
   </div></footer>;
 }
 
@@ -481,7 +472,7 @@ function App() {
 }, [pathname]);
   if (pathname === '/owner') return <Suspense fallback={<p className="p-6">Loading…</p>}><Owner/></Suspense>;
   return <div className="min-h-screen bg-navy">
-    <nav className="sticky top-0 z-10 flex gap-5 bg-navy/95 px-5 py-4 text-sm text-white backdrop-blur md:text-base">
+    <nav className="sticky top-0 z-10 flex gap-5 overflow-x-auto whitespace-nowrap bg-navy/95 px-5 py-4 text-sm text-white backdrop-blur md:text-base">
       {[['/','Home'],['/courses','Courses'],['/about','About'],['/results','Results'],['/contact','Contact']].map(([to,l]) => <NavLink key={to} to={to} className={({isActive}) => isActive ? 'underline underline-offset-8' : ''}>{l}</NavLink>)}
       <Link to="/owner" aria-label="Owner Portal" className="ml-auto"><Lock size={18}/></Link>
     </nav>

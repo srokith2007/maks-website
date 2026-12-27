@@ -6,18 +6,73 @@ import {ready, remember, models, useList, Media, mediaUrl} from './lib';
 import {courses as defaultCourses} from './config/siteConfig';
 import {site, about} from './config/siteConfig';
 
-const EXT: Record<string, string> = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','video/mp4':'mp4'};
+
+const EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'video/mp4': 'mp4'
+};
+
 function check(f: File) {
-  if (!EXT[f.type]) return 'Use a JPG, PNG, WebP or MP4 file.';
+  if (!EXT[f.type]) {
+    return 'Use a JPG, PNG, WebP or MP4 file.';
+  }
+
+  if (f.size <= 0) {
+    return 'The selected file is empty.';
+  }
+
   const max = f.type === 'video/mp4' ? 50 : 5;
-  return f.size > max * 1024 * 1024 ? `File is over ${max} MB.` : '';
+
+  if (f.size > max * 1024 * 1024) {
+    return `File is over ${max} MB.`;
+  }
+
+  return '';
 }
+
 async function upload(f: File) {
+  const validationError = check(f);
+
+  if (validationError) {
+    throw new Error(validationError);
+  }
+
   const path = `media/${crypto.randomUUID()}.${EXT[f.type]}`;
-  await uploadData({path, data: f, options: {contentType: f.type}}).result;
-  return path;
+
+  try {
+    await uploadData({
+      path,
+      data: f,
+      options: {
+        contentType: f.type
+      }
+    }).result;
+
+    return path;
+  } catch (error) {
+    try {
+      await remove({path});
+    } catch {
+      console.warn('Failed upload cleanup requires attention:', path);
+    }
+
+    throw error;
+  }
 }
-const ok = (r: any) => { if (r.errors) throw new Error(r.errors[0].message); };
+
+const ok = (r: any) => {
+  if (r.errors?.length) {
+    throw new Error(r.errors[0].message || 'Operation failed.');
+  }
+
+  if (!r.data) {
+    throw new Error('The operation returned no data.');
+  }
+
+  return r.data;
+};
 
 function SignIn({done}: {done: () => void}) {
   const [show, setShow] = useState(false), [fresh, setFresh] = useState(false), [msg, setMsg] = useState('');
@@ -566,6 +621,7 @@ function CoursesManager() {
 }
 
 
+
 function WebsiteContentManager() {
   const {items, status, load} = useList('WebsiteContent');
 
@@ -588,10 +644,32 @@ function WebsiteContentManager() {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (!items.length) return;
+  function safeJson(value: string | null | undefined, fallback: unknown) {
+    if (!value) return fallback;
 
-    const saved = items.find(item => item.key === 'main') ?? items[0];
+    try {
+      return JSON.parse(value);
+    } catch {
+      return fallback;
+    }
+  }
+
+  useEffect(() => {
+    if (status === 'Loading…' || status.startsWith('Could not')) return;
+
+    const mainRecords = items.filter(item => item.key === 'main');
+
+    if (mainRecords.length > 1) {
+      setMsg('Multiple main content records found. Please resolve duplicates before saving.');
+      return;
+    }
+
+    if (!mainRecords.length) return;
+
+    const saved = mainRecords[0];
+
+    const hours = safeJson(saved.openingHours, site.hours);
+    const social = safeJson(saved.socialLinks, site.social);
 
     setForm({
       name: saved.name ?? site.name,
@@ -604,41 +682,82 @@ function WebsiteContentManager() {
       phone: saved.phone ?? site.phone,
       whatsapp: saved.whatsapp ?? site.whatsapp,
       email: saved.email ?? site.email,
-      openingHours: saved.openingHours
-        ? JSON.stringify(JSON.parse(saved.openingHours), null, 2)
-        : JSON.stringify(site.hours, null, 2),
+      openingHours: JSON.stringify(hours, null, 2),
       mapUrl: saved.mapUrl ?? site.mapUrl,
-      socialLinks: saved.socialLinks
-        ? JSON.stringify(JSON.parse(saved.socialLinks), null, 2)
-        : JSON.stringify(site.social, null, 2),
+      socialLinks: JSON.stringify(social, null, 2),
     });
-  }, [items]);
+
+    if (
+      saved.openingHours && JSON.stringify(hours) !== saved.openingHours ||
+      saved.socialLinks && JSON.stringify(social) !== saved.socialLinks
+    ) {
+      setMsg('Some saved JSON was invalid. Default values were loaded. Review before saving.');
+    }
+  }, [items, status]);
 
   function field(name: keyof typeof form, value: string) {
     setForm(current => ({...current, [name]: value}));
   }
 
+  function validWebUrl(value: string) {
+    if (!value.trim()) return true;
+
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' || url.protocol === 'http:';
+    } catch {
+      return false;
+    }
+  }
+
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+
+    if (busy) return;
+
     setBusy(true);
     setMsg('');
 
     try {
+      if (status.startsWith('Could not') || status === 'Loading…') {
+        throw new Error('Website content has not loaded. Refresh before saving.');
+      }
+
+      const mainRecords = items.filter(item => item.key === 'main');
+
+      if (mainRecords.length > 1) {
+        throw new Error('Duplicate main content records found. Resolve them before saving.');
+      }
+
       const hours = JSON.parse(form.openingHours);
       const social = JSON.parse(form.socialLinks);
 
-      if (!Array.isArray(hours) || !hours.every(
-        row => Array.isArray(row) && row.length === 2 &&
-          row.every(value => typeof value === 'string')
-      )) {
-        throw new Error('Invalid opening hours format.');
+      if (
+        !Array.isArray(hours) ||
+        !hours.every(row =>
+          Array.isArray(row) &&
+          row.length === 2 &&
+          row.every(value =>
+            typeof value === 'string' &&
+            value.trim().length > 0
+          )
+        )
+      ) {
+        throw new Error('Opening hours must be an array of two non-empty text values per row.');
       }
 
-      if (!social || typeof social !== 'object' || Array.isArray(social)) {
-        throw new Error('Invalid social links format.');
+      if (
+        !social ||
+        typeof social !== 'object' ||
+        Array.isArray(social) ||
+        !Object.entries(social).every(([key, value]) =>
+          typeof key === 'string' &&
+          typeof value === 'string' &&
+          validWebUrl(value)
+        )
+      ) {
+        throw new Error('Social links must be an object containing valid HTTP or HTTPS URLs.');
       }
-
-      const current = items.find(item => item.key === 'main') ?? items[0];
 
       const data = {
         key: 'main',
@@ -660,6 +779,23 @@ function WebsiteContentManager() {
       if (!data.name || !data.address || !data.phone || !data.email) {
         throw new Error('Name, address, phone and email are required.');
       }
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
+        throw new Error('Enter a valid email address.');
+      }
+
+      if (!validWebUrl(data.mapUrl)) {
+        throw new Error('Google Maps URL must use HTTP or HTTPS.');
+      }
+
+      if (
+        data.phone.length > 30 ||
+        data.whatsapp.length > 30
+      ) {
+        throw new Error('Phone or WhatsApp number is too long.');
+      }
+
+      const current = mainRecords[0];
 
       if (current) {
         ok(await models().WebsiteContent.update({
@@ -772,10 +908,22 @@ function WebsiteContentManager() {
 }
 
 
+
+
 function AdmissionEnquiriesManager() {
   const {items, status, load} = useList('AdmissionEnquiries');
+  const {
+  items: statusItems,
+  load: loadStatuses,
+  loaded: statusesLoaded
+} = useList('AdmissionEnquiryStatuses');
+
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+
+  async function refresh() {
+    await Promise.all([load(), loadStatuses()]);
+  }
 
   async function updateStatus(
     item: any,
@@ -787,16 +935,26 @@ function AdmissionEnquiriesManager() {
     setMsg('');
 
     try {
-      const result = await models().AdmissionEnquiries.update({
-        id: item.id,
-        status: nextStatus
-      });
+      const existing = statusItems.find(
+        (s: any) => s.enquiryId === item.id
+      );
+
+      const result = existing
+        ? await models().AdmissionEnquiryStatuses.update({
+            id: existing.id,
+            status: nextStatus
+          })
+        : await models().AdmissionEnquiryStatuses.create({
+    id: item.id,
+    enquiryId: item.id,
+    status: nextStatus
+  });
 
       if (result.errors?.length || !result.data) {
-        throw new Error('Could not update enquiry.');
+        throw new Error('Could not update enquiry status.');
       }
 
-      await load();
+      await refresh();
       setMsg('Enquiry status updated.');
     } catch {
       setMsg('Could not update enquiry. Please try again.');
@@ -807,7 +965,10 @@ function AdmissionEnquiriesManager() {
 
   async function deleteEnquiry(item: any) {
     if (busy) return;
-    if (!window.confirm('Delete this admission enquiry permanently?')) return;
+
+    if (!window.confirm('Delete this admission enquiry permanently?')) {
+      return;
+    }
 
     setBusy(true);
     setMsg('');
@@ -821,10 +982,26 @@ function AdmissionEnquiriesManager() {
         throw new Error('Could not delete enquiry.');
       }
 
-      await load();
+      const existing = statusItems.filter(
+        (s: any) => s.enquiryId === item.id
+      );
+
+      for (const record of existing) {
+        const statusResult =
+          await models().AdmissionEnquiryStatuses.delete({
+            id: record.id
+          });
+
+        if (statusResult.errors?.length) {
+          throw new Error('Could not remove enquiry status.');
+        }
+      }
+
+      await refresh();
       setMsg('Enquiry deleted.');
     } catch {
-      setMsg('Could not delete enquiry. Please try again.');
+      await refresh();
+      setMsg('Could not complete deletion. Please refresh and check.');
     } finally {
       setBusy(false);
     }
@@ -840,7 +1017,7 @@ function AdmissionEnquiriesManager() {
         <button
           type="button"
           className="btn"
-          onClick={() => load()}
+          onClick={refresh}
           disabled={busy}
         >
           Refresh
@@ -858,17 +1035,16 @@ function AdmissionEnquiriesManager() {
       )}
 
       {items.map(item => {
-        const currentStatus = item.status ?? 'PENDING';
+        const statusRecord = statusItems.find(
+          (s: any) => s.enquiryId === item.id
+        );
+
+        const currentStatus = statusRecord?.status ?? 'PENDING';
 
         return (
-          <article
-            key={item.id}
-            className="card space-y-3"
-          >
+          <article key={item.id} className="card space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <h3 className="font-bold">
-                {item.studentName}
-              </h3>
+              <h3 className="font-bold">{item.studentName}</h3>
 
               <span className="rounded-full bg-slate-100 px-3 py-1 text-sm">
                 {currentStatus}
@@ -876,22 +1052,19 @@ function AdmissionEnquiriesManager() {
             </div>
 
             <p>
-              **Parent phone:**{' '}
-              <a
-                className="underline"
-                href={`tel:${item.parentPhone}`}
-              >
+              <strong>Parent phone:</strong>{' '}
+              <a className="underline" href={`tel:+91${item.parentPhone}`}>
                 {item.parentPhone}
               </a>
             </p>
 
-            <p>**Grade:** {item.studentClass}</p>
-            <p>**Board:** {item.board}</p>
-            <p>**Course:** {item.course || 'Not specified'}</p>
+            <p><strong>Grade:</strong> {item.studentClass}</p>
+            <p><strong>Board:</strong> {item.board}</p>
+            <p><strong>Course:</strong> {item.course || 'Not specified'}</p>
 
             {item.message && (
               <p className="whitespace-pre-wrap">
-                **Message:** {item.message}
+                <strong>Message:</strong> {item.message}
               </p>
             )}
 
@@ -905,7 +1078,7 @@ function AdmissionEnquiriesManager() {
               <button
                 type="button"
                 className="btn"
-                disabled={busy || currentStatus === 'CONTACTED'}
+                disabled={busy || !statusesLoaded || currentStatus === 'CONTACTED'}
                 onClick={() => updateStatus(item, 'CONTACTED')}
               >
                 Mark Contacted
@@ -914,7 +1087,7 @@ function AdmissionEnquiriesManager() {
               <button
                 type="button"
                 className="btn"
-                disabled={busy || currentStatus === 'PENDING'}
+                disabled={busy || !statusesLoaded || currentStatus === 'PENDING'}
                 onClick={() => updateStatus(item, 'PENDING')}
               >
                 Mark Pending
@@ -923,7 +1096,7 @@ function AdmissionEnquiriesManager() {
               <button
                 type="button"
                 className="btn"
-                disabled={busy}
+                disabled={busy || !statusesLoaded}
                 onClick={() => deleteEnquiry(item)}
               >
                 Delete
@@ -937,29 +1110,35 @@ function AdmissionEnquiriesManager() {
 }
 
 
+
 function AdminDashboard() {
   const {items: coursesList, status: coursesStatus} = useList('Courses');
   const {items: galleryList, status: galleryStatus} = useList('MediaGallery');
   const {items: achievementsList, status: achievementsStatus} = useList('Achievements');
   const {items: enquiriesList, status: enquiriesStatus} = useList('AdmissionEnquiries');
+  const {items: enquiryStatuses, status: enquiryStatusesStatus} = useList('AdmissionEnquiryStatuses');
 
-  const loading = [
+  const statuses = [
     coursesStatus,
     galleryStatus,
     achievementsStatus,
-    enquiriesStatus
-  ].some(status => status === 'Loading…');
+    enquiriesStatus,
+    enquiryStatusesStatus
+  ];
 
-  const failed = [
-    coursesStatus,
-    galleryStatus,
-    achievementsStatus,
-    enquiriesStatus
-  ].some(status => status.includes('Could not load'));
+  const loading = statuses.some(status => status === 'Loading…');
 
-  const pending = enquiriesList.filter(
-    item => (item.status ?? 'PENDING') === 'PENDING'
-  ).length;
+  const failed = statuses.some(status =>
+    status.includes('Could not load')
+  );
+
+  const pending = enquiriesList.filter(enquiry => {
+    const record = enquiryStatuses.find(
+      status => status.enquiryId === enquiry.id
+    );
+
+    return !record || record.status === 'PENDING';
+  }).length;
 
   const stats = [
     {label: 'Total Courses', value: coursesList.length},
@@ -994,6 +1173,7 @@ function AdminDashboard() {
     </section>
   );
 }
+
 
 
 export default function Owner() {

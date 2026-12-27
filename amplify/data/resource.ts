@@ -1,13 +1,19 @@
 
 import {a, defineData, type ClientSchema} from '@aws-amplify/backend';
+import {submitAdmission} from '../functions/submit-admission/resource';
 
 const rules = (allow: any) => [
   allow.guest().to(['read']),
   allow.group('ADMINS')
 ];
 
-
 const schema = a.schema({
+
+  AdmissionSubmissionResult: a.customType({
+    id: a.id().required(),
+    success: a.boolean().required()
+  }),
+
   MediaGallery: a.model({
     path: a.string().required(),
     type: a.enum(['image', 'video']),
@@ -33,42 +39,55 @@ const schema = a.schema({
 
   WebsiteContent: a.model({
     key: a.string().required(),
-
     name: a.string(),
     tagline: a.string(),
-
     history: a.string(),
     mission: a.string(),
     vision: a.string(),
-
     homepageHighlights: a.string(),
-
     address: a.string(),
     phone: a.string(),
     whatsapp: a.string(),
     email: a.string(),
-
     openingHours: a.string(),
     mapUrl: a.string(),
-
     socialLinks: a.string()
   }).authorization(rules),
 
-  
   AdmissionEnquiries: a.model({
     studentName: a.string().required(),
     parentPhone: a.string().required(),
     studentClass: a.string().required(),
     board: a.string().required(),
     course: a.string(),
-    message: a.string(),
+    message: a.string()
+  }),
+
+  AdmissionEnquiryStatuses: a.model({
+    enquiryId: a.string().required(),
     status: a.enum(['PENDING', 'CONTACTED'])
   }).authorization(allow => [
-    allow.guest().to(['create']),
     allow.group('ADMINS')
-  ])
-});
+  ]),
 
+  submitAdmission: a
+    .mutation()
+    .arguments({
+      studentName: a.string().required(),
+      parentPhone: a.string().required(),
+      studentClass: a.string().required(),
+      board: a.string().required(),
+      course: a.string(),
+      message: a.string()
+    })
+    .returns(a.ref('AdmissionSubmissionResult'))
+    .authorization(allow => [allow.guest()])
+    .handler(a.handler.function(submitAdmission))
+
+}).authorization(allow => [
+  allow.group('ADMINS'),
+  allow.resource(submitAdmission).to(['mutate'])
+]);
 
 export type Schema = ClientSchema<typeof schema>;
 

@@ -5,7 +5,7 @@
 .field{@apply w-full rounded-xl border border-slate-300 p-3}
 }
 html{scroll-behavior:smooth}
-.kenburns{background:url('/hero.jpg') center/cover,radial-gradient(circle at 75% 20%,#2d4591,transparent 55%),#182857;animation:ken 18s ease-in-out infinite alternate}
+.kenburns{background:radial-gradient(circle at 75% 20%,#4b65a8,transparent 55%),radial-gradient(circle at 25% 80%,#2d4591,transparent 45%),#182857;animation:ken 18s ease-in-out infinite alternate}
 @keyframes ken{to{transform:scale(1.1) translate(-1.5%,-1%)}}
 .rise{animation:rise .7s ease both}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}}
